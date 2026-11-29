@@ -30,6 +30,16 @@ jobs:
             python3 .github/scripts/repair_release_history.py
             exit 0
           fi
+          if [[ "${COMMIT_MESSAGE}" == *"[probe-release-tag]"* ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/450871827" -f tag_name="v2026.11.19.4" -f name="Missile Defense Roguelite v2026.11.19.4" >/dev/null
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2026.11.19.4" >/dev/null 2>&1; then
+              echo "PROBE_RESULT=TAG_CREATED"
+            else
+              gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/450871827" -f tag_name="v2026.11.19.5" -f name="Missile Defense Roguelite v2026.11.19.5" >/dev/null
+              echo "PROBE_RESULT=NO_TAG_CREATED; RELEASE_RESTORED"
+            fi
+            exit 0
+          fi
           if [[ "${COMMIT_MESSAGE}" != *"[publish-release]"* ]]; then
             echo "No [publish-release] instruction: preserve existing Releases."
             exit 0
