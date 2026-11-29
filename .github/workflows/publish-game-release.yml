@@ -26,6 +26,13 @@ jobs:
         run: |
           set -euo pipefail
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
+          if [[ "${COMMIT_MESSAGE}" == *"[align-latest-tag]"* ]]; then
+            gh release view "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" >/dev/null
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2026.11.29.13" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
+            gh release edit "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --notes-file ".github/release-notes/v2026.11.29.13.md" --latest
+            echo "Aligned latest release tag and HTML title."
+            exit 0
+          fi
           if [[ "${COMMIT_MESSAGE}" != *"[publish-release]"* ]]; then
             echo "No [publish-release] instruction: preserve existing Releases."
             exit 0
