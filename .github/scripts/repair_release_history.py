@@ -118,7 +118,7 @@ def main():
         raise RuntimeError("Main moved before repair")
     for number,(oldtag,newtag,record_id) in enumerate(MIGRATIONS,1):
         notes=(Path(".github/release-notes")/(newtag+".md")).read_text(encoding="utf-8")
-        if notes.splitlines()[0] != "# Missile Defense Roguelite - "+newtag:
+        if notes.splitlines()[0].replace(" — "," - ") != "# Missile Defense Roguelite - "+newtag:
             raise RuntimeError("Notes header mismatch: "+newtag)
         release=api("GET",f"releases/{record_id}")
         if release["tag_name"] not in (oldtag,newtag):
@@ -128,7 +128,7 @@ def main():
         if not oldref and not newref:
             raise RuntimeError("Neither source nor destination Git tag exists for "+newtag)
         source_sha=(oldref or newref)["object"]["sha"]
-        destination_sha=MAIN if newtag=="v2026.11.29.13" else source_sha
+        destination_sha=source_sha
 
         # Editing an existing Release creates its destination tag directly.
         # Never use POST/PATCH Git refs: this GitHub Actions token is denied those operations.
