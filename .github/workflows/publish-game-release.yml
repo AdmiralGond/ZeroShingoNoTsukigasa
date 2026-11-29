@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - index.html
-      - '.github/release-notes/*.md'
   workflow_dispatch:
 
 permissions:
@@ -26,16 +25,6 @@ jobs:
           set -euo pipefail
           # An explicit release-update marker revises the existing version instead of creating another.
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
-          if [[ "${COMMIT_MESSAGE}" == *"[release-notes-sync]"* ]]; then
-            for VERSION in v2026.11.17.2 v2026.11.18.3 v2026.11.19.5 v2026.11.19.6 v2026.11.20.7 v2026.11.22.9 v2026.11.24.11 v2026.11.25.12 v2026.11.29.14 v2026.11.29.16; do
-              NOTES_PATH=".github/release-notes/${VERSION}.md"
-              test -f "${NOTES_PATH}"
-              gh release view "${VERSION}" --repo "${GITHUB_REPOSITORY}" >/dev/null
-              gh release edit "${VERSION}" --repo "${GITHUB_REPOSITORY}" --notes-file "${NOTES_PATH}"
-              echo "Updated release notes for ${VERSION}"
-            done
-            exit 0
-          fi
           if [[ "${COMMIT_MESSAGE}" =~ \[release-update:(v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\] ]]; then
             VERSION="${BASH_REMATCH[1]}"
             NOTES_PATH=".github/release-notes/${VERSION}.md"
