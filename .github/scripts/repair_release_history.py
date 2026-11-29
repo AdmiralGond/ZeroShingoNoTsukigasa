@@ -145,11 +145,12 @@ def main():
             if get_ref(newtag):
                 raise RuntimeError(f"Destination tag already exists: {newtag}")
             try:
-                update_release(record_id,newtag,next_sha,notes)
+                update_release(record_id,newtag,oldsha,notes)
                 actual_ref = get_ref(newtag)
                 if not actual_ref:
                     raise RuntimeError(f"Release edit did not create tag ref for {newtag}")
                 api("PATCH",f"git/refs/tags/{newtag}",{"sha":next_sha,"force":True})
+                update_release(record_id,newtag,next_sha,notes)
                 updated_ref = get_ref(newtag)
                 if not updated_ref or updated_ref["object"]["sha"] != next_sha:
                     raise RuntimeError(f"Historical tag did not point to corrected snapshot: {newtag}")
@@ -168,10 +169,11 @@ def main():
         if oldtag != newtag:
             api("DELETE",f"git/refs/tags/{oldtag}")
         print(f"SUCCESS {index:02}/{len(MIGRATIONS)}: {oldtag} -> {newtag} | {record_id} | {next_sha}",flush=True)
-    obsolete = api("GET",f"releases/{BAD_RELEASE_ID}")
-    if obsolete["tag_name"] != BAD_TAG:
-        raise RuntimeError("Unexpected unwanted release record")
-    api("DELETE",f"releases/{BAD_RELEASE_ID}")
+    obsolete = api("GET",f"releases/{BAD_RELEASE_ID}",not_found_ok=True)
+    if obsolete:
+        if obsolete["tag_name"] != BAD_TAG:
+            raise RuntimeError("Unexpected unwanted release record")
+        api("DELETE",f"releases/{BAD_RELEASE_ID}")
     if get_ref(BAD_TAG):
         api("DELETE",f"git/refs/tags/{BAD_TAG}")
     api("PATCH",f"releases/{MIGRATIONS[-1][2]}",{"make_latest":"true"})
