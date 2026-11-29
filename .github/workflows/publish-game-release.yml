@@ -30,6 +30,20 @@ jobs:
             python3 .github/scripts/repair_release_history.py
             exit 0
           fi
+          if [[ "${COMMIT_MESSAGE}" == *"[consolidate-unwanted-release]"* ]]; then
+            test -f ".github/release-notes/v2026.11.29.16.md"
+            gh release view "v2026.11.29.16" --repo "${GITHUB_REPOSITORY}" >/dev/null
+            gh release view "v2026.11.29.20" --repo "${GITHUB_REPOSITORY}" >/dev/null
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2026.11.29.16" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
+            gh release edit "v2026.11.29.16" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --notes-file ".github/release-notes/v2026.11.29.16.md" --latest
+            gh release delete "v2026.11.29.20" --repo "${GITHUB_REPOSITORY}" --yes
+            if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2026.11.29.20"; then
+              echo "Removed unwanted Release and its tag"
+            else
+              echo "::warning::Release deleted; obsolete tag removal requires higher tag permissions."
+            fi
+            exit 0
+          fi
           if [[ "${COMMIT_MESSAGE}" != *"[publish-release]"* ]]; then
             echo "No [publish-release] instruction: preserve existing Releases."
             exit 0
