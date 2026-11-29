@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - index.html
+      - '.github/release-notes/v2026.11.29.13.md'
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,13 @@ jobs:
         run: |
           set -euo pipefail
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
+          if [[ "${COMMIT_MESSAGE}" == *"[correct-release-13-notes]"* ]]; then
+            test -f ".github/release-notes/v2026.11.29.13.md"
+            gh release view "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" >/dev/null
+            gh release edit "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" --notes-file ".github/release-notes/v2026.11.29.13.md"
+            echo "Corrected Release v2026.11.29.13 notes without modifying the tag"
+            exit 0
+          fi
           if [[ "${COMMIT_MESSAGE}" == *"[align-latest-tag]"* ]]; then
             gh release view "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" >/dev/null
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2026.11.29.13" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
