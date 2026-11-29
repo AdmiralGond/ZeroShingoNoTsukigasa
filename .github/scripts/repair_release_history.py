@@ -106,7 +106,7 @@ def get_ref(tag):
 def update_release(record_id, tag, target, notes):
     result = api("PATCH", f"releases/{record_id}", {
         "tag_name":tag, "name":f"Missile Defense Roguelite {tag}",
-        "target_commitish":target, "body":notes,
+        "body":notes,
     })
     if result["tag_name"] != tag or result["name"] != f"Missile Defense Roguelite {tag}":
         raise RuntimeError(f"Release update failed for {tag}")
@@ -147,8 +147,12 @@ def main():
             try:
                 update_release(record_id,newtag,next_sha,notes)
                 actual_ref = get_ref(newtag)
-                if not actual_ref or actual_ref["object"]["sha"] != next_sha:
+                if not actual_ref:
                     raise RuntimeError(f"Release edit did not create tag ref for {newtag}")
+                api("PATCH",f"git/refs/tags/{newtag}",{"sha":next_sha,"force":True})
+                updated_ref = get_ref(newtag)
+                if not updated_ref or updated_ref["object"]["sha"] != next_sha:
+                    raise RuntimeError(f"Historical tag did not point to corrected snapshot: {newtag}")
             except Exception:
                 try:
                     api("PATCH",f"releases/{record_id}",{
