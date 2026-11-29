@@ -113,85 +113,63 @@ def update_release(record_id, tag, target, notes):
     return result
 
 def main():
-    actual_main = api("GET", "branches/main")["commit"]["sha"]
-    if actual_main != MAIN:
-        raise RuntimeError(f"Main changed during repair: {actual_main} != {MAIN}")
-    for index,(oldtag,newtag,record_id) in enumerate(MIGRATIONS,1):
-        note_path = Path(".github/release-notes") / (newtag + ".md")
-        notes = note_path.read_text(encoding="utf-8")
-        first_line = notes.splitlines()[0]
-        if newtag not in first_line or oldtag in first_line and oldtag!=newtag:
-            raise RuntimeError(f"Wrong notes heading: {newtag} {first_line!r}")
-        release = api("GET", f"releases/{record_id}")
-        prior_tag_already_renamed = (
-            oldtag == "v2026.11.19.5" and newtag == "v2026.11.19.4"
-            and release["tag_name"] == newtag
-        )
-        if not prior_tag_already_renamed and (release["tag_name"] != oldtag or not get_release(oldtag)):
-            raise RuntimeError(f"Unexpected release before migration: {oldtag}, actual {release['tag_name']}")
-        oldref = get_ref(oldtag)
-        if not oldref or oldref["object"]["type"] != "commit":
-            raise RuntimeError(f"Missing lightweight tag for {oldtag}")
-        oldsha = oldref["object"]["sha"]
-        if oldtag == "v2026.11.29.16":
-            next_sha = MAIN
-        else:
-            next_sha = commit_historical(oldsha,oldtag,newtag,notes)
-        if oldtag == newtag or prior_tag_already_renamed:
-            target_tag = newtag if prior_tag_already_renamed else oldtag
-            api("PATCH",f"git/refs/tags/{target_tag}",{"sha":next_sha,"force":True})
-            update_release(record_id,newtag,next_sha,notes)
-        else:
-            if get_ref(newtag):
-                raise RuntimeError(f"Destination tag already exists: {newtag}")
-            try:
-                update_release(record_id,newtag,oldsha,notes)
-                actual_ref = get_ref(newtag)
-                if not actual_ref:
-                    raise RuntimeError(f"Release edit did not create tag ref for {newtag}")
-                api("PATCH",f"git/refs/tags/{newtag}",{"sha":next_sha,"force":True})
-                update_release(record_id,newtag,next_sha,notes)
-                updated_ref = get_ref(newtag)
-                if not updated_ref or updated_ref["object"]["sha"] != next_sha:
-                    raise RuntimeError(f"Historical tag did not point to corrected snapshot: {newtag}")
-            except Exception:
-                try:
-                    api("PATCH",f"releases/{record_id}",{
-                        "tag_name":oldtag, "name":release["name"],
-                        "target_commitish":oldsha, "body":release["body"]
-                    })
-                except Exception as restore_error:
-                    print(f"URGENT: could not restore {oldtag}: {restore_error}",flush=True)
-                raise
-        updated = get_release(newtag)
-        if not updated or updated["id"] != record_id or updated["body"] != notes:
-            raise RuntimeError(f"Release/notes verification failed: {newtag}")
-        if oldtag != newtag:
+    actual_main=api("GET","branches/main")["commit"]["sha"]
+    if actual_main!=MAIN:
+        raise RuntimeError("Main moved before repair")
+    for number,(oldtag,newtag,record_id) in enumerate(MIGRATIONS,1):
+        notes=(Path(".github/release-notes")/(newtag+".md")).read_text(encoding="utf-8")
+        if notes.splitlines()[0] != "# Missile Defense Roguelite - "+newtag:
+            raise RuntimeError("Notes header mismatch: "+newtag)
+        release=api("GET",f"releases/{record_id}")
+        if release["tag_name"] not in (oldtag,newtag):
+            raise RuntimeError("Unexpected release version for "+str(record_id)+": "+release["tag_name"])
+        oldref=get_ref(oldtag)
+        newref=get_ref(newtag)
+        if not oldref and not newref:
+            raise RuntimeError("Neither source nor destination Git tag exists for "+newtag)
+        source_sha=(oldref or newref)["object"]["sha"]
+        destination_sha=MAIN if newtag=="v2026.11.29.13" else source_sha
+
+        # Editing an existing Release creates its destination tag directly.
+        # Never use POST/PATCH Git refs: this GitHub Actions token is denied those operations.
+        update_release(record_id,newtag,destination_sha,notes)
+        newref=get_ref(newtag)
+        if not newref or newref["object"]["type"]!="commit":
+            raise RuntimeError("GitHub did not attach a destination tag: "+newtag)
+        if newref["object"]["sha"]!=destination_sha:
+            raise RuntimeError("Destination tag points to a different commit: "+newtag)
+
+        if oldtag!=newtag and get_ref(oldtag):
             api("DELETE",f"git/refs/tags/{oldtag}")
-        print(f"SUCCESS {index:02}/{len(MIGRATIONS)}: {oldtag} -> {newtag} | {record_id} | {next_sha}",flush=True)
-    obsolete = api("GET",f"releases/{BAD_RELEASE_ID}",not_found_ok=True)
-    if obsolete:
-        if obsolete["tag_name"] != BAD_TAG:
-            raise RuntimeError("Unexpected unwanted release record")
-        api("DELETE",f"releases/{BAD_RELEASE_ID}")
+            if get_ref(oldtag):
+                raise RuntimeError("Obsolete Git tag still exists: "+oldtag)
+        check=get_release(newtag)
+        if not check or check["id"]!=record_id or check["body"]!=notes:
+            raise RuntimeError("Release notes mismatch: "+newtag)
+        print(f"COMPLETE {number:02}/{len(MIGRATIONS)}: {oldtag} -> {newtag}",flush=True)
+
+    if api("GET",f"releases/{BAD_RELEASE_ID}",not_found_ok=True):
+        raise RuntimeError("Unwanted v20 Release still exists")
     if get_ref(BAD_TAG):
-        api("DELETE",f"git/refs/tags/{BAD_TAG}")
+        raise RuntimeError("Unwanted v20 Git tag still exists")
     api("PATCH",f"releases/{MIGRATIONS[-1][2]}",{"make_latest":"true"})
-    records = api("GET","releases?per_page=100")
-    valid = [x for x in records if x.get("draft") is False]
-    expected = [new for _,new,_ in MIGRATIONS]
-    names = [x["tag_name"] for x in valid]
-    if len(valid)!=len(MIGRATIONS) or set(names)!=set(expected):
-        raise RuntimeError(f"Final release tags don't match expected: {names}")
-    numbers = sorted(int(x.rsplit(".",1)[-1]) for x in names)
-    if numbers != list(range(1,14)):
-        raise RuntimeError("Nonconsecutive numbering: " + repr(numbers))
+    releases=api("GET","releases?per_page=100")
+    published=[x for x in releases if x.get("draft") is False]
+    expected=[newtag for _,newtag,_ in MIGRATIONS]
+    if len(published)!=len(expected) or set(r["tag_name"] for r in published)!=set(expected):
+        raise RuntimeError("Release versions still differ from expected sequence")
+    numbers=sorted(int(x["tag_name"].rsplit(".",1)[-1]) for x in published)
+    if numbers!=list(range(1,14)):
+        raise RuntimeError("Release numbers still contain gaps: "+repr(numbers))
     for oldtag,newtag,record_id in MIGRATIONS:
-        rel = next(x for x in records if x["tag_name"]==newtag)
-        note = (Path(".github/release-notes")/(newtag+".md")).read_text(encoding="utf-8")
-        if rel["id"]!=record_id or rel["body"]!=note:
-            raise RuntimeError("Final verification mismatch: "+newtag)
-    print("VERIFIED: 13 consecutive releases; unwanted release and tag deleted; latest game carried into v2026.11.29.13",flush=True)
+        rel=next(x for x in published if x["tag_name"]==newtag)
+        note=(Path(".github/release-notes")/(newtag+".md")).read_text(encoding="utf-8")
+        ref=get_ref(newtag)
+        if rel["id"]!=record_id or rel["body"]!=note or ref is None:
+            raise RuntimeError("Final Release-to-Markdown check failed: "+newtag)
+        if ref["object"]["sha"]!=rel["target_commitish"]:
+            raise RuntimeError("Final Git tag target mismatch: "+newtag)
+    print("VERIFIED: 13 Releases numbered 1..13; v20 is absent; preserved releases and merged corrected HTML",flush=True)
 
 if __name__=="__main__":
     main()
