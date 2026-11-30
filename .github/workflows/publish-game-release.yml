@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - index.html
-      - '.github/release-notes/v2026.11.29.13.md'
   workflow_dispatch:
 
 permissions:
@@ -27,18 +26,26 @@ jobs:
         run: |
           set -euo pipefail
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
-          if [[ "${COMMIT_MESSAGE}" == *"[correct-release-13-notes]"* ]]; then
-            test -f ".github/release-notes/v2026.11.29.13.md"
-            gh release view "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" >/dev/null
-            gh release edit "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" --notes-file ".github/release-notes/v2026.11.29.13.md"
-            echo "Corrected Release v2026.11.29.13 notes without modifying the tag"
-            exit 0
-          fi
-          if [[ "${COMMIT_MESSAGE}" == *"[align-latest-tag]"* ]]; then
-            gh release view "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" >/dev/null
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2026.11.29.13" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
-            gh release edit "v2026.11.29.13" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --notes-file ".github/release-notes/v2026.11.29.13.md" --latest
-            echo "Aligned latest release tag and HTML title."
+          # Existing-release maintenance: explicit retain/remove tags, never create a release.
+          if [[ "${COMMIT_MESSAGE}" =~ \[repair-release\ (v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+)\ (v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+)\] ]]; then
+            KEEP="${BASH_REMATCH[1]}"
+            DROP="${BASH_REMATCH[2]}"
+            test "${KEEP}" != "${DROP}"
+            test -f ".github/release-notes/${KEEP}.md"
+            test ! -e ".github/release-notes/${DROP}.md"
+            grep -F "<title>ZeroShingoNoTsukigasa_${KEEP}</title>" index.html >/dev/null
+            grep -F "property=\"og:title\" content=\"ZeroShingoNoTsukigasa_${KEEP}\"" index.html >/dev/null
+            test "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)" = "${GITHUB_SHA}"
+            BODY_BEFORE="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${KEEP}" --jq .body)"
+            test "${BODY_BEFORE}" = "$(cat ".github/release-notes/${KEEP}.md")"
+            gh release view "${DROP}" --repo "${GITHUB_REPOSITORY}" >/dev/null
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${KEEP}" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
+            gh release edit "${KEEP}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --latest
+            test "$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${KEEP}" --jq .object.sha)" = "${GITHUB_SHA}"
+            test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${KEEP}" --jq .body)" = "${BODY_BEFORE}"
+            gh release delete "${DROP}" --repo "${GITHUB_REPOSITORY}" --cleanup-tag --yes
+            test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)" = "${KEEP}"
+            echo "Maintained ${KEEP}; removed duplicate ${DROP}; preserved notes."
             exit 0
           fi
           if [[ "${COMMIT_MESSAGE}" != *"[publish-release]"* ]]; then
